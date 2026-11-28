@@ -66,34 +66,29 @@
   // ---------- screens ----------
   function stopWith(html) { st.inTask = false; show('<h1>Reading Task</h1>' + html); }
 
-  async function welcome() {
-    if (!GROUP || !SESSION) { stopWith('<p>This link is incomplete. Please use the link you were given.</p>'); return false; }
+  // Single entry screen: consent text + tick box + participant code. Nothing is sent until the box is ticked and the code is valid.
+  async function entry() {
+    if (!GROUP || !SESSION) { stopWith('<p>This link is incomplete. Please use the link you were given.</p>'); return null; }
     show('<h1>Reading Task</h1>' + CFG.CONSENT_HTML +
-      '<div class="rt-actions"><button class="rt-btn" id="agree">I agree</button><button class="rt-btn" id="decline">I do not agree</button></div>');
-    var choice = await new Promise(function (res) {
-      app.querySelector('#agree').addEventListener('click', function () { res(true); });
-      app.querySelector('#decline').addEventListener('click', function () { res(false); });
+      '<label class="rt-check"><input type="checkbox" id="agree"><span>I have read the information above and I agree to take part.</span></label>' +
+      '<p class="rt-codelabel">Your participant code</p>' +
+      '<p style="text-align:center"><input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></p>' +
+      '<div class="err" id="err" style="text-align:center"></div>' +
+      '<div class="rt-actions"><button class="rt-btn" id="go" disabled>Start</button></div>');
+    var box = app.querySelector('#agree'), input = app.querySelector('#code'), btn = app.querySelector('#go'), errEl = app.querySelector('#err');
+    function sync() { btn.disabled = !(box.checked && input.value.trim().length > 0); }
+    box.addEventListener('change', sync); input.addEventListener('input', sync);
+    return new Promise(function (res) {
+      function go() {
+        if (btn.disabled) return;
+        var code = input.value.trim().toUpperCase();
+        if (!/^[TCP]\d{3}$/.test(code)) { errEl.textContent = 'That code does not look right. Please check it and try again.'; return; }
+        if ((code[0] === 'T' && GROUP !== 'Training') || (code[0] === 'C' && GROUP !== 'NoTraining')) { errEl.textContent = 'That code does not match this link. Please check your link and code.'; return; }
+        res(code);
+      }
+      btn.addEventListener('click', go);
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
     });
-    if (!choice) { stopWith('<p>Thank you. Nothing has been recorded. You can close this window.</p>'); return false; }
-    return true;
-  }
-
-  async function askCode() {
-    var err = '';
-    for (;;) {
-      show('<h1>Reading Task</h1><p>Please enter the participant code you were given.</p>' +
-        '<p style="text-align:center"><input type="text" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></p>' +
-        '<div class="err" id="err" style="text-align:center">' + esc(err) + '</div><div class="rt-actions"><button class="rt-btn" id="go">Continue</button></div>');
-      var input = app.querySelector('#code'); input.focus();
-      var code = await new Promise(function (res) {
-        function go() { res(input.value.trim().toUpperCase()); }
-        app.querySelector('#go').addEventListener('click', go);
-        input.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
-      });
-      if (!/^[TCP]\d{3}$/.test(code)) { err = 'That code does not look right. Please check it and try again.'; continue; }
-      if ((code[0] === 'T' && GROUP !== 'Training') || (code[0] === 'C' && GROUP !== 'NoTraining')) { err = 'That code does not match this link. Please check your link and code.'; continue; }
-      return code;
-    }
   }
 
   async function enrol() {
@@ -160,7 +155,11 @@
     } else {
       tl.push({ type: jsPsychInfoScreen, html: modeBanner() + '<h1>Welcome back</h1><p>You will continue where you stopped.</p>', button_label: 'Continue', touch: TOUCH });
     }
-    pending(main).forEach(function (t) { tl.push(trialNode(t)); });
+    var pm = pending(main), brk = CFG.BREAK_AFTER || 0, beforeBreak = brk > 0 && pm.some(function (t) { return t.n === brk; });
+    pm.forEach(function (t) {
+      if (beforeBreak && t.n === brk + 1) tl.push({ type: jsPsychInfoScreen, html: modeBanner() + '<h1>Short break</h1><p>Take a moment to rest your eyes. Continue whenever you are ready.</p>', button_label: 'Continue', touch: TOUCH });
+      tl.push(trialNode(t));
+    });
     var tr = pending(transfer);
     if (tr.length) {
       if (tr.length === transfer.length) tl.push({ type: jsPsychInfoScreen, html: modeBanner() + '<h1>Next part</h1><p>The task continues with a few more sentences, in the same way.</p>', button_label: 'Continue', touch: TOUCH });
@@ -186,20 +185,14 @@
     }
   }
   function done() {
-    show('<h1>Thank you</h1><p style="text-align:center">Your responses have been saved. You can close this window now.</p>' +
-      '<p style="text-align:center"><button class="rt-link" id="wd">I want to withdraw my data</button></p><div id="wdmsg" class="rt-small" style="text-align:center"></div>');
-    app.querySelector('#wd').addEventListener('click', async function () {
-      if (!window.confirm('Withdraw your data from the study?')) return;
-      var r = await api('/withdraw', { participant_id: st.pid, group: GROUP }, 2);
-      app.querySelector('#wdmsg').textContent = r.ok ? 'Your withdrawal has been recorded.' : 'We could not record this. Please contact the researcher with your code.';
-    });
+    show('<h1 id="done">Thank you</h1><p style="text-align:center">Your responses have been saved. You can close this window now.</p>');
   }
 
   async function main() {
     try { var resp = await fetch('stimuli.json', { cache: 'no-cache' }); STIM = await resp.json(); }
     catch (e) { stopWith('<p>The task could not be loaded. Please reload the page.</p>'); return; }
-    if (!(await welcome())) return;
-    st.pid = await askCode(); st.mode = st.pid[0] === 'P' ? 'pilot' : 'main';
+    st.pid = await entry(); if (!st.pid) return;
+    st.mode = st.pid[0] === 'P' ? 'pilot' : 'main';
     if (st.mode === 'main' && CFG.CONSENT_APPROVED !== true) { stopWith('<p>This study link is not active yet. Please contact the researcher.</p>'); return; }
     var en = await enrol(); if (!en) return;
     st.enrol = en; st.listId = SESSION === 'Immediate' ? en.immediate_list : en.delayed_list; st.form = st.listId[0];
