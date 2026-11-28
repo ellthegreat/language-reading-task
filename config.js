@@ -6,11 +6,9 @@ window.RT_CONFIG = {
   CONSENT_APPROVED: false,
   // Optional rest screen shown once in the main block, after this many trials (set 0 to switch off).
   BREAK_AFTER: 27,
-  RESEARCHER_CONTACT: '[researcher contact - to be added]',
+  RESEARCHER_CONTACT: 'Zahra Soleimani, zrasoleymani@gmail.com',
   CONSENT_HTML:
-    '<p class="rt-banner"><b>DRAFT TEXT - replace with the ethics-approved consent form before the main study.</b></p>' +
     '<p>This is a study about reading in English. You will read short sentences on the screen and answer a yes/no question about each one. ' +
-    'The session takes about 15 minutes.</p>' +
-    '<p>Taking part is voluntary. You can stop at any time by closing this window.</p>' +
-    '<p>You will be identified only by a code. No name, email address or phone number is collected. Responses are used for research purposes only.</p>'
+    'It takes about 15 minutes.</p>' +
+    '<p>Your responses are stored under a participant code. All information is confidential and used for research purposes only.</p>'
 };
